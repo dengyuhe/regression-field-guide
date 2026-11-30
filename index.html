@@ -148,7 +148,14 @@ print(df.dtypes)
 print(df.isna().sum())
 print(df.duplicated().sum())                 # same X and same Y
 print(df.duplicated(subset=X.columns).sum()) # same X, Y may differ
-df.describe()</pre></div>
+df.describe()
+
+# optional, only if the checks above find a problem:
+# df = df.drop_duplicates()                    # exact duplicates: drop the copies
+# X, y = df.drop(columns='Y'), df['Y']         # rebuild X and y after any change to df
+# same X, different Y: keep both rows and use GroupKFold (section 03)
+# test = test.fillna(df.median())              # missing values: fill test with TRAINING medians
+# df = df.fillna(df.median())</pre></div>
   <ul class="tight">
     <li>Exact duplicate rows with continuous features are almost always a logging error: drop them with <code>df = df.drop_duplicates()</code>. Left in, they leak between CV folds.</li>
     <li>Missing values: <code>df.dropna()</code> if few, otherwise <code>df.fillna(df.median())</code>, and say which you chose.</li>
@@ -180,7 +187,10 @@ for i, f in enumerate(X, 1):
 plt.tight_layout()
 plt.show()
 
-y.hist(bins=40)       # shape of the target: skew may suggest log(Y)</pre></div>
+y.hist(bins=40)       # shape of the target: skew may suggest log(Y)
+
+# optional, if Y is positive and strongly right-skewed (skew above about 1):
+# y = np.log(y)       # then convert predictions back in section 06</pre></div>
   <p>Look for curves (squared term), steps or thresholds (indicator), and fans (interaction or changing variance). Use <code>s=5</code> or <code>alpha=0.3</code> when points overlap.</p>
 </section>
 
@@ -195,18 +205,20 @@ y.hist(bins=40)       # shape of the target: skew may suggest log(Y)</pre></div>
 res.summary()</pre></div>
 
   <h3>Reading the summary</h3>
+  <p>Replace each [bracket] with the number from your output.</p>
   <div class="tbl"><table>
-    <thead><tr><th>Output</th><th>What it tells you</th><th>Caveat</th></tr></thead>
+    <thead><tr><th>Metric</th><th>What to say</th><th>Assumption it speaks to</th></tr></thead>
     <tbody>
-      <tr><td>R² / Adj. R²</td><td>Share of Y's variance explained in sample</td><td>Always rises with more terms; compare models with CV error instead</td></tr>
-      <tr><td>coef, P&gt;|z|</td><td>Effect of a one-unit change, and whether it differs from 0</td><td>A coefficient near 0 can hide a U-shape; with squares or interactions, read marginal effects</td></tr>
-      <tr><td>AIC / BIC</td><td>Fit penalised for size; lower is better</td><td>Only meaningful when comparing models on the same data</td></tr>
-      <tr><td>Durbin–Watson</td><td>≈ 2 means no autocorrelation in residuals</td><td>Only relevant if row order means something</td></tr>
-      <tr><td>Jarque–Bera, Skew, Kurtosis</td><td>Tests normality of residuals (normal kurtosis = 3)</td><td>Non-normality affects inference, not point predictions</td></tr>
-      <tr><td>Cond. No.</td><td>Numerical collinearity</td><td>Scale-dependent; prefer VIF</td></tr>
-      <tr><td>cov_type='HC3'</td><td>Standard errors robust to unequal variance</td><td>Use HAC instead for time-ordered data</td></tr>
+      <tr><td>R², Adj. R²</td><td>"The model explains [R²] of the variance in Y in sample, up from [baseline R²] for the linear baseline. Adjusted R² ([adj]) is nearly the same, so the extra terms aren't padding."</td><td>None: this measures fit. R² always rises with more terms, so compare models with CV RMSE.</td></tr>
+      <tr><td>coef, 95% CI</td><td>"Holding the others fixed, one more unit of [X] changes Y by [coef] (CI [lo, hi])." With squares or interactions, give marginal effects: "The effect of [X3] is [b₃] + [b₁₃]·[X1], so [value] at the average [X1]." A coefficient near 0 can hide a U-shape.</td><td><b>Linearity and correct form</b>, checked by the residual plots. <b>Exogeneity</b>: coefficients are associations; an omitted variable correlated with X would bias them.</td></tr>
+      <tr><td>P&gt;|z| with HC3</td><td>"All terms are significant at [1%/5%], using HC3 standard errors that stay valid if the error variance is not constant." A term is significant when p &lt; 0.05 (its CI excludes 0).</td><td><b>Constant error variance</b>: HC3 means the inference doesn't rely on it. Use HAC instead for time-ordered data.</td></tr>
+      <tr><td>Durbin–Watson</td><td>Range 0 to 4. "DW = [value], close to 2: no autocorrelation in the residuals." Below about 1.5: positive autocorrelation, so standard errors are too small; switch to HAC and TimeSeriesSplit. Above about 2.5: negative autocorrelation.</td><td><b>Independent errors</b>. Only matters if row order means something.</td></tr>
+      <tr><td>Skew, Kurtosis</td><td>"Residuals are [nearly symmetric / skewed] (skew [value]) with [normal / heavy] tails (kurtosis [value])." Skew: within ±0.5 roughly symmetric, beyond ±1 strongly skewed. Kurtosis: 3 is normal, above 3 heavy tails, below 3 light tails.</td><td><b>Normal errors</b>. Note statsmodels reports kurtosis with normal = 3; pandas <code>.kurt()</code> uses normal = 0.</td></tr>
+      <tr><td>Jarque–Bera, Prob(JB)</td><td>Prob(JB) below 0.05 rejects normality (equivalently, JB above 5.99). "JB [rejects / does not reject] normality (p = [value]). This affects only normal-based prediction intervals, not the coefficients or predictions." With large n, JB rejects even small departures, so judge the size of skew and kurtosis too.</td><td><b>Normal errors</b>. OLS is unbiased without normality; mentioning this shows you know which conclusions depend on it.</td></tr>
+      <tr><td>Cond. No.</td><td>Below 30: no collinearity concern. 30 to 1000: moderate, common once squared or interaction terms are added; centering a variable before squaring or multiplying lowers it. Above 1000: statsmodels prints a warning; check VIFs. "Cond. No. = [value]: [no concern / moderate, from the squared and interaction terms / severe]."</td><td><b>No perfect collinearity</b>. High collinearity makes individual coefficients unstable, not predictions. It is scale-dependent, so VIF is the cleaner check.</td></tr>
     </tbody>
   </table></div>
+  <p>Skip Omnibus (the same normality test as JB), Log-Likelihood, AIC/BIC (model selection here uses CV RMSE), and the F-statistic (it only tests whether <em>any</em> term matters).</p>
 
   <h3>Residuals against each predictor</h3>
   <div class="code"><pre>resid = res.resid
@@ -240,7 +252,18 @@ def cv_rmse(X, model=LinearRegression()):
     scores = cross_val_score(model, X, y, cv=kf, scoring='neg_root_mean_squared_error')
     return -scores.mean()
 
-print('baseline:', cv_rmse(X))</pre></div>
+print('baseline:', cv_rmse(X))
+
+# optional, if rows are ordered in time (autocorrelation clearly nonzero):
+# from sklearn.model_selection import TimeSeriesSplit
+# kf = TimeSeriesSplit(n_splits=5)             # cv_rmse picks up the new kf
+
+# optional, if duplicate X rows were kept: keep each group in one fold
+# from sklearn.model_selection import GroupKFold
+# groups = df.groupby(list(X.columns)).ngroup()
+# scores = cross_val_score(LinearRegression(), X, y, cv=GroupKFold(5), groups=groups,
+#                          scoring='neg_root_mean_squared_error')
+# print(-scores.mean())                        # cv_rmse can't pass groups, so call it directly</pre></div>
   <p>5-fold CV trains on four fifths and scores on the last fifth, rotating so every row is scored once. It uses all the data and has less noise than one 80/20 split. Keep the same <code>kf</code> for every comparison so the folds match.</p>
 
   <h3>Overfitting check</h3>
@@ -253,7 +276,7 @@ print('CV RMSE:   ', cv_rmse(X))</pre></div>
     <thead><tr><th>Situation</th><th>Use</th></tr></thead>
     <tbody>
       <tr><td>Rows ordered in time</td><td><code>TimeSeriesSplit(n_splits=5)</code> in place of <code>kf</code></td></tr>
-      <tr><td>Kept duplicate rows</td><td><code>GroupKFold(5)</code> with <code>groups=df.groupby(list(X.columns)).ngroup()</code></td></tr>
+      <tr><td>Kept duplicate rows</td><td><code>GroupKFold(5)</code>, passing <code>groups=</code> to <code>cross_val_score</code> directly (commented lines above)</td></tr>
       <tr><td>Want MAE or R²</td><td><code>scoring='neg_mean_absolute_error'</code> or <code>'r2'</code></td></tr>
       <tr><td>Error bars on the comparison</td><td><code>RepeatedKFold(n_splits=5, n_repeats=5)</code>, report mean ± std</td></tr>
     </tbody>
@@ -313,7 +336,7 @@ print('without X4:', cv_rmse(X_new.drop(columns='X4')))</pre></div>
 X_final = add_features(X)</pre></div>
 
   <h3>Check: three-way interactions (to justify stopping)</h3>
-  <div class="code"><pre>for a, b, c in combinations(X.columns, 3):
+  <div class="code"><pre>for a, b, c in combinations(X.columns, 3):     # if a variable was dropped: X.columns.drop('X4')
     X_try = X_final.copy()
     X_try[a + '_' + b + '_' + c] = X[a] * X[b] * X[c]
     print(a, b, c, round(cv_rmse(X_try), 3))</pre></div>
@@ -355,7 +378,7 @@ print('Random forest:     ', cv_rmse(X, RandomForestRegressor(n_estimators=300, 
 
   <h3>Which terms Lasso kept</h3>
   <div class="code"><pre>lasso = make_pipeline(StandardScaler(), LassoCV()).fit(X_final, y)
-print(pd.Series(lasso[-1].coef_, index=X_final.columns))</pre></div>
+print(pd.Series(lasso[-1].coef_, index=X_final.columns))   # standardized scale: effect of 1 sd, not 1 unit</pre></div>
 
   <h3>Final model</h3>
   <div class="code"><pre>final = sm.OLS(y, sm.add_constant(X_final)).fit(cov_type='HC3')
@@ -401,7 +424,10 @@ print(test[X.columns].corr() - X.corr())   # has the correlation structure chang
   <h3>Predict</h3>
   <div class="code"><pre>X_test = add_features(test[X.columns])
 test_pred = final.predict(sm.add_constant(X_test, has_constant='add'))
-print(test_pred.describe())   # compare with y.describe()</pre></div>
+print(test_pred.describe())   # compare with y.describe()
+
+# optional, if Y was logged in section 01: convert back before saving
+# test_pred = np.exp(test_pred) * np.mean(np.exp(final.resid))   # the mean term corrects exp()'s low bias</pre></div>
   <p>The spread of predictions should be a bit below the spread of Y. Much smaller usually means the wrong model or missing features. Use <code>has_constant='add'</code> so the intercept is never silently skipped.</p>
 
   <h3>Save the CSV</h3>
@@ -448,6 +474,7 @@ print(check.shape, len(test))   # same number of rows, same order</pre></div>
 
   <h3>Optional: prediction intervals</h3>
   <div class="code"><pre># empirical: robust to heavy-tailed residuals
+# approximate: in-sample residuals run slightly smaller than errors on new data
 lo, hi = np.percentile(final.resid, [2.5, 97.5])
 intervals = pd.DataFrame({'Y': test_pred, 'lo': test_pred + lo, 'hi': test_pred + hi})</pre></div>
 
